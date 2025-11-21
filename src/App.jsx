@@ -7,6 +7,46 @@ function getTypeLabel(words) {
   return `${words}-gram`;
 }
 
+function toCSV(rows) {
+  const headers = [
+    "phrase",
+    "type",
+    "count",
+    "density",
+    "inTitle",
+    "inH1",
+    "inH2",
+  ];
+
+  const escapeCell = (value) => {
+    const str = String(value ?? "");
+    // escape quotes by doubling them, wrap in quotes if needed
+    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines = [
+    headers.join(","), // header row
+    ...rows.map((r) =>
+      [
+        r.phrase,
+        getTypeLabel(r.words),
+        r.count,
+        r.density.toFixed(2),
+        r.inTitle ? "yes" : "no",
+        r.inH1 ? "yes" : "no",
+        r.inH2 ? "yes" : "no",
+      ]
+        .map(escapeCell)
+        .join(",")
+    ),
+  ];
+
+  return lines.join("\n");
+}
+
 function App() {
   console.log("APP VERSION >>> 9999");
 
@@ -35,11 +75,11 @@ function App() {
       setStatus("Analyzing page...");
       setKeywords([]);
       setSelectedPhrase(null);
-      if (maxNgram == 1){
+      if (maxNgram == 1) {
         setShowSingles(true);
         setShow2gram(false);
         setShow3gram(false);
-      }else if (maxNgram == 2){
+      } else if (maxNgram == 2) {
         setShowSingles(true);
         setShow2gram(true);
         setShow3gram(false);
@@ -133,7 +173,15 @@ function App() {
     });
 
     return sorted;
-  }, [keywords, searchTerm, sortField, sortDirection, showSingles, show2gram, show3gram]);
+  }, [
+    keywords,
+    searchTerm,
+    sortField,
+    sortDirection,
+    showSingles,
+    show2gram,
+    show3gram,
+  ]);
 
   const handleRowClick = async (phrase) => {
     try {
@@ -158,13 +206,70 @@ function App() {
     }
   };
 
+  const exportCSV = async () => {
+    try {
+      if (!filteredAndSortedKeywords.length) return;
+
+      const csv = toCSV(filteredAndSortedKeywords);
+
+      // create blob + download
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      const hostname = (() => {
+        try {
+          return new URL(tab.url).hostname.replace(/^www\./, "");
+        } catch {
+          return "page";
+        }
+      })();
+
+      const filename = `keywords-${hostname}.csv`;
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      URL.revokeObjectURL(url);
+
+      setStatus(`Exported CSV: ${filename}`);
+    } catch (err) {
+      console.error(err);
+      setStatus("Failed to export CSV.");
+    }
+  };
+
   return (
     <div className="app">
       <h1>SEO Keyword Finder V2</h1>
 
-      <button className="primary-btn" onClick={analyzePage}>
-        Analyze this page
-      </button>
+      <div className="btn-row">
+        <button className="primary-btn" onClick={analyzePage}>
+          Analyze this page
+        </button>
+
+        <button
+          className="primary-btn"
+          onClick={exportCSV}
+          disabled={filteredAndSortedKeywords.length === 0}
+          title={
+            filteredAndSortedKeywords.length === 0
+              ? "Analyze a page first"
+              : "Export current results"
+          }
+        >
+          Export CSV
+        </button>
+      </div>
+
       <div className="status-helper">
         Click on any row to highlight that phrase on the page.
       </div>
